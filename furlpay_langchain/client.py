@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import httpx
 
@@ -91,9 +91,20 @@ class FurlPayClient:
             return {**_DEMO_AGENT_BUDGET, "agent_id": agent_id, "_demo": True}
 
     def swap_quote(self, from_token: str, to_token: str, amount: float) -> dict:
+        _require_positive("amount", amount)
         body = {"fromToken": from_token.upper(), "toToken": to_token.upper(), "amountIn": amount}
         if not self.live:
-            rate = _DEMO_RATES.get((from_token.upper(), to_token.upper()), 1.0)
+            pair = (from_token.upper(), to_token.upper())
+            if pair[0] == pair[1]:
+                rate = 1.0
+            elif pair in _DEMO_RATES:
+                rate = _DEMO_RATES[pair]
+            else:
+                raise ValueError(
+                    f"No demo rate for {pair[0]}->{pair[1]}; "
+                    f"supported demo pairs: {sorted(_DEMO_RATES)}. "
+                    "Set FURLPAY_API_KEY for live quotes."
+                )
             return {
                 "from": from_token.upper(), "to": to_token.upper(),
                 "amount_in": amount, "amount_out": round(amount * rate, 6),
@@ -104,6 +115,7 @@ class FurlPayClient:
     # -- writes (execution) -------------------------------------------------
 
     def create_payment(self, amount: float, currency: str = "USDC", description: str = "") -> dict:
+        _require_positive("amount", amount)
         body = {"amount": amount, "currency": currency.upper(), "description": description}
         if not self.live:
             return _simulated_ack("payment", {
@@ -115,24 +127,28 @@ class FurlPayClient:
         return self._post("/payments/checkout", body)
 
     def send_transfer(self, to: str, amount: float, token: str = "USDC") -> dict:
+        _require_positive("amount", amount)
         body = {"to": to, "amount": amount, "token": token.upper()}
         if not self.live:
             return _simulated_ack("transfer", {**body, "id": "tr_demo_" + _short_id(), "status": "pending"})
         return self._post("/transfers", body)
 
     def place_investment_order(self, symbol: str, side: str, notional: float) -> dict:
+        _require_positive("notional", notional)
         body = {"symbol": symbol.upper(), "side": side.lower(), "notional": notional, "currency": "USDC"}
         if not self.live:
             return _simulated_ack("order", {**body, "id": "ord_demo_" + _short_id(), "status": "accepted"})
         return self._post("/investing/orders", body)
 
     def set_agent_budget(self, agent_id: str, limit: float, period: str = "daily") -> dict:
+        _require_positive("limit", limit)
         body = {"agent_id": agent_id, "limit": limit, "period": period, "currency": "USDC"}
         if not self.live:
             return _simulated_ack("agent-budget", {**body, "spent": 0.0, "remaining": limit})
         return self._post("/x402/agent-budget", body)
 
     def create_x402_paywall(self, resource: str, price: float, network: str = "solana") -> dict:
+        _require_positive("price", price)
         body = {"resource": resource, "price_usdc": price, "network": network}
         if not self.live:
             return _simulated_ack("paywall", {
@@ -187,6 +203,11 @@ class FurlPayClient:
 
 
 # -- helpers ----------------------------------------------------------------
+
+def _require_positive(name: str, value: float) -> None:
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+
 
 def _mark_demo(rows: list[dict]) -> list[dict]:
     return [{**r, "source": "demo"} for r in rows]

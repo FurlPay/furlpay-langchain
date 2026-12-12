@@ -17,39 +17,49 @@ from __future__ import annotations
 from typing import List, Optional
 
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .client import FurlPayClient
 
 
 # -- args schemas -----------------------------------------------------------
 
+def _one_of(*allowed):
+    def check(cls, v):
+        v = str(v).strip().lower()
+        if v not in allowed:
+            raise ValueError(f"must be one of {', '.join(allowed)}")
+        return v
+    return classmethod(check)
+
+
 class _NoArgs(BaseModel):
     pass
 
 
 class CreatePaymentArgs(BaseModel):
-    amount: float = Field(..., description="Amount to charge, in the given currency.")
+    amount: float = Field(..., gt=0, description="Amount to charge, in the given currency.")
     currency: str = Field("USDC", description="Settlement currency, e.g. USDC or USDT.")
     description: str = Field("", description="Human-readable description shown on the checkout.")
 
 
 class SendTransferArgs(BaseModel):
     to: str = Field(..., description="Recipient wallet address or FurlPay handle.")
-    amount: float = Field(..., description="Amount of the token to send.")
+    amount: float = Field(..., gt=0, description="Amount of the token to send.")
     token: str = Field("USDC", description="Token symbol, e.g. USDC.")
 
 
 class InvestmentOrderArgs(BaseModel):
     symbol: str = Field(..., description="Ticker to trade, e.g. AAPL, VOO, BTC.")
     side: str = Field(..., description="'buy' or 'sell'.")
-    notional: float = Field(..., description="USD notional to buy/sell (fractional allowed).")
+    _check_side = field_validator("side")(_one_of("buy", "sell"))
+    notional: float = Field(..., gt=0, description="USD notional to buy/sell (fractional allowed).")
 
 
 class SwapQuoteArgs(BaseModel):
     from_token: str = Field(..., description="Token to sell, e.g. SOL.")
     to_token: str = Field(..., description="Token to receive, e.g. USDC.")
-    amount: float = Field(..., description="Amount of from_token to swap.")
+    amount: float = Field(..., gt=0, description="Amount of from_token to swap.")
 
 
 class AgentIdArgs(BaseModel):
@@ -58,14 +68,16 @@ class AgentIdArgs(BaseModel):
 
 class SetAgentBudgetArgs(BaseModel):
     agent_id: str = Field(..., description="Identifier of the AI agent to cap.")
-    limit: float = Field(..., description="Spend cap in USDC for the period.")
+    limit: float = Field(..., gt=0, description="Spend cap in USDC for the period.")
     period: str = Field("daily", description="'daily', 'weekly', or 'monthly'.")
+    _check_period = field_validator("period")(_one_of("daily", "weekly", "monthly"))
 
 
 class CreatePaywallArgs(BaseModel):
     resource: str = Field(..., description="Path/URL of the resource to protect, e.g. /api/premium/quote.")
-    price: float = Field(..., description="Price per call, in USDC.")
+    price: float = Field(..., gt=0, description="Price per call, in USDC.")
     network: str = Field("solana", description="Settlement network: 'solana' or 'base'.")
+    _check_network = field_validator("network")(_one_of("solana", "base"))
 
 
 class ProofArgs(BaseModel):
@@ -74,7 +86,7 @@ class ProofArgs(BaseModel):
 
 class PayForResourceArgs(BaseModel):
     url: str = Field(..., description="URL of the x402-protected (HTTP 402) resource to fetch.")
-    max_amount: float = Field(1.0, description="Maximum USDC the agent may spend on this call.")
+    max_amount: float = Field(1.0, gt=0, description="Maximum USDC the agent may spend on this call.")
     agent_id: str = Field("agent_default", description="Agent identity for budget accounting.")
 
 
